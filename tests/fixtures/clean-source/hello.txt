@@ -1,3 +1,0 @@
-Hello, world! This file has no secrets.
-This is a clean file used for testing gitleaks scanning.
-No sensitive information here.

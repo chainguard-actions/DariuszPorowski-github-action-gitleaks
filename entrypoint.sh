@@ -2,17 +2,6 @@
 
 set +e
 
-function arg() {
-  local _format="${1}"
-  local _val="${2}"
-
-  if [[ "${#_val}" == 0 || "${_val}" == "false" ]]; then
-    return
-  fi
-
-  printf " ${_format}" "${_val}"
-}
-
 function default() {
   local _default="${1}"
   local _result="${2}"
@@ -67,46 +56,26 @@ echo "git config --global --add safe.directory ${GITHUB_WORKSPACE}"
 git config --global --add safe.directory "${GITHUB_WORKSPACE}"
 echo "----------------------------------"
 
-# Build the gitleaks command as an array to avoid eval and shell injection
-cmd_args=("gitleaks" "detect")
+# Returns success when a value should produce an argument (same rule as arg()).
+function isset() {
+  [[ "${#1}" -gt 0 && "${1}" != "false" ]]
+}
 
+# Build the gitleaks command as an array (no eval) to prevent shell injection.
+cmd_args=("gitleaks" "detect")
 if [ -f "${INPUT_CONFIG}" ]; then
   cmd_args+=("--config" "${INPUT_CONFIG}")
 fi
 
-if [[ "${#INPUT_BASELINE_PATH}" -gt 0 && "${INPUT_BASELINE_PATH}" != "false" ]]; then
-  cmd_args+=("--baseline-path" "${INPUT_BASELINE_PATH}")
-fi
-
-if [[ "${#INPUT_REPORT_FORMAT}" -gt 0 && "${INPUT_REPORT_FORMAT}" != "false" ]]; then
-  cmd_args+=("--report-format" "${INPUT_REPORT_FORMAT}")
-fi
-
-if [[ "${INPUT_REDACT}" != "false" && "${#INPUT_REDACT}" -gt 0 ]]; then
-  cmd_args+=("--redact")
-fi
-
-if [[ "${INPUT_VERBOSE}" != "false" && "${#INPUT_VERBOSE}" -gt 0 ]]; then
-  cmd_args+=("--verbose")
-fi
-
-if [[ "${#INPUT_LOG_LEVEL}" -gt 0 && "${INPUT_LOG_LEVEL}" != "false" ]]; then
-  cmd_args+=("--log-level" "${INPUT_LOG_LEVEL}")
-fi
-
+isset "${INPUT_BASELINE_PATH}" && cmd_args+=("--baseline-path" "${INPUT_BASELINE_PATH}")
+isset "${INPUT_REPORT_FORMAT}" && cmd_args+=("--report-format" "${INPUT_REPORT_FORMAT}")
+isset "${INPUT_REDACT}" && cmd_args+=("--redact")
+isset "${INPUT_VERBOSE}" && cmd_args+=("--verbose")
+isset "${INPUT_LOG_LEVEL}" && cmd_args+=("--log-level" "${INPUT_LOG_LEVEL}")
 cmd_args+=("--report-path" "${GITHUB_WORKSPACE}/gitleaks-report.${INPUT_REPORT_FORMAT}")
-
-if [[ "${#INPUT_EXIT_CODE}" -gt 0 && "${INPUT_EXIT_CODE}" != "false" ]]; then
-  cmd_args+=("--exit-code" "${INPUT_EXIT_CODE}")
-fi
-
-if [[ "${#INPUT_MAX_DECODE_DEPTH}" -gt 0 && "${INPUT_MAX_DECODE_DEPTH}" != "false" ]]; then
-  cmd_args+=("--max-decode-depth" "${INPUT_MAX_DECODE_DEPTH}")
-fi
-
-if [[ "${INPUT_FOLLOW_SYMLINKS}" != "false" && "${#INPUT_FOLLOW_SYMLINKS}" -gt 0 ]]; then
-  cmd_args+=("--follow-symlinks")
-fi
+isset "${INPUT_EXIT_CODE}" && cmd_args+=("--exit-code" "$(printf '%d' "${INPUT_EXIT_CODE}" 2>/dev/null)")
+isset "${INPUT_MAX_DECODE_DEPTH}" && cmd_args+=("--max-decode-depth" "$(printf '%d' "${INPUT_MAX_DECODE_DEPTH}" 2>/dev/null)")
+isset "${INPUT_FOLLOW_SYMLINKS}" && cmd_args+=("--follow-symlinks")
 
 if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
   cmd_args+=("--source" "${GITHUB_WORKSPACE}")
@@ -115,21 +84,17 @@ if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
   head_sha=$(git rev-list --no-merges -n 1 "refs/remotes/pull/${GITHUB_REF_NAME}")
   cmd_args+=("--log-opts" "--no-merges --first-parent ${base_sha}...${head_sha}")
 else
-  if [[ "${#INPUT_LOG_OPTS}" -gt 0 && "${INPUT_LOG_OPTS}" != "false" ]]; then
-    cmd_args+=("--log-opts" "${INPUT_LOG_OPTS}")
-  fi
-  cmd_args+=("--source" "${INPUT_SOURCE}")
-  if [[ "${INPUT_NO_GIT}" != "false" && "${#INPUT_NO_GIT}" -gt 0 ]]; then
-    cmd_args+=("--no-git")
-  fi
+  isset "${INPUT_LOG_OPTS}" && cmd_args+=("--log-opts" "${INPUT_LOG_OPTS}")
+  isset "${INPUT_SOURCE}" && cmd_args+=("--source" "${INPUT_SOURCE}")
+  isset "${INPUT_NO_GIT}" && cmd_args+=("--no-git")
 fi
 
-# Build a display string for logging (not used for execution)
-command_display="${cmd_args[*]}"
+# Display string only (never executed)
+command="${cmd_args[*]}"
 
 echo "Running gitleaks $(gitleaks version)"
 echo "----------------------------------"
-echo "${command_display}"
+echo "${command}"
 
 OUTPUT=$("${cmd_args[@]}")
 exitcode=$?
@@ -145,20 +110,16 @@ fi
 echo "----------------------------------"
 echo -e "${OUTPUT}"
 
-# Sanitize values before writing to GITHUB_OUTPUT to prevent newline injection
-safe_command=$(printf '%s' "${command_display}" | tr -d '\n\r')
-safe_result=$(printf '%s' "${GITLEAKS_RESULT}" | tr -d '\n\r')
-safe_report=$(printf '%s' "gitleaks-report.${INPUT_REPORT_FORMAT}" | tr -d '\n\r')
-safe_exitcode=$(printf '%s' "${exitcode}" | tr -d '\n\r')
-
 EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64)
 echo "output<<$EOF" >>"$GITHUB_OUTPUT"
 echo -e "${OUTPUT}" >>"$GITHUB_OUTPUT"
 echo "$EOF" >>"$GITHUB_OUTPUT"
+safe_report=$(printf '%s' "gitleaks-report.${INPUT_REPORT_FORMAT}" | tr -d '\n\r')
+safe_command=$(printf '%s' "${command}" | tr -d '\n\r')
 echo "report=${safe_report}" >>"$GITHUB_OUTPUT"
-echo "result=${safe_result}" >>"$GITHUB_OUTPUT"
+echo "result=${GITLEAKS_RESULT}" >>"$GITHUB_OUTPUT"
 echo "command=${safe_command}" >>"$GITHUB_OUTPUT"
-echo "exitcode=${safe_exitcode}" >>"$GITHUB_OUTPUT"
+echo "exitcode=${exitcode}" >>"$GITHUB_OUTPUT"
 echo -e "Gitleaks Summary: ${GITLEAKS_RESULT}\n" >>"$GITHUB_STEP_SUMMARY"
 echo -e "${OUTPUT}" >>"$GITHUB_STEP_SUMMARY"
 
