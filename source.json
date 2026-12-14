@@ -1,6 +1,11 @@
 {
   "owner": "DariuszPorowski",
   "repo": "github-action-gitleaks",
-  "version": "",
-  "url": "https://github.com/DariuszPorowski/github-action-gitleaks"
+  "version": "v2.2.0",
+  "commit_sha": "5d293909a121be237039c26b6f38bdd4d2bc2bf9",
+  "url": "https://github.com/DariuszPorowski/github-action-gitleaks",
+  "policy_sha": "374911c4be584df24e6da57af2d990570ef0f859",
+  "test_policy_sha": "843adf9e4b8f85d0c08b27b9d0b09dd094b54702",
+  "test_agent_version": "2",
+  "harden_agent_version": "2"
 }
